@@ -79,9 +79,10 @@ bids_path = mne_bids.BIDSPath(root=bids_root, datatype=datatype)
 nirs_files = bids_path.match()
 
 # Prepare params - WHICH DATA WE WANT
-task = 'covert'
+tasks = ['covert', 'overt']
 run = '01'
 suffix = 'nirs'
+subjects = ['01', '02', '03', '04', '05']
 
 # Get all subjects in a sorted list
 all_subjects = [file.subject for file in nirs_files]
@@ -101,56 +102,57 @@ mne.viz.set_browser_backend("matplotlib")
 
 # Go through data for each subject 
 cha_frames = []
-for subject in ['01', '02', '03', '04', '05']: #could also write all_subjects
+for subject in ['01', '02', '03', '04', '05']: #could also write subjects:
+    for task in tasks:
 
-    subject_folder = f"preprocessed_data/subject_{subject}"
-    if not os.path.isdir(subject_folder):
-        os.mkdir(subject_folder)
+        subject_folder = f"preprocessed_data/subject_{subject}"
+        if not os.path.isdir(subject_folder):
+            os.mkdir(subject_folder)
 
-    # Find the SNIRF file for this subject
-    bids_path = mne_bids.BIDSPath(subject=subject, task=task, run=run,
-                            suffix=suffix, datatype=datatype,
-                            root=bids_root)
+        # Find the SNIRF file for this subject
+        bids_path = mne_bids.BIDSPath(subject=subject, task=task, run=run,
+                                suffix=suffix, datatype=datatype,
+                                root=bids_root)
 
-    print("Using BIDS file path..")
-    print(bids_path)
+        print("Using BIDS file path..")
+        print(bids_path)
 
-    # Load the SNIRF file and convert to optical density
-    raw_intensity = mne_bids.read_raw_bids(bids_path=bids_path, verbose=False)
-    raw_intensity = register_montage(raw_intensity, bids_path)
-    events = pd.read_csv(f'Data/sub-{subject}/nirs/sub-{subject}_task-{task}_run-{run}_events.tsv', sep='\t')
-    events.trial_type = events.trial_type.str.replace(" ", "/")
-    events = events[events["include"] == 1]
-    annotations = mne.Annotations(events['onset'], 
-                                  events['duration'], 
-                                  events['trial_type'])
-    raw_intensity.set_annotations(annotations)
-    raw_od = mne.preprocessing.nirs.optical_density(raw_intensity)
-    raw_od.plot(n_channels=len(raw_od.ch_names), duration=500,
-                show_scrollbars=False)
-    #plt.savefig(f'preprocessed_data/subject_{subject}/optical_density.png')
-    img_od = raw_od.plot(n_channels=len(raw_od.ch_names), duration=500, show_scrollbars=False)
+        # Load the SNIRF file and convert to optical density
+        raw_intensity = mne_bids.read_raw_bids(bids_path=bids_path, verbose=False)
+        raw_intensity = register_montage(raw_intensity, bids_path)
+        events = pd.read_csv(f'Data/sub-{subject}/nirs/sub-{subject}_task-{task}_run-{run}_events.tsv', sep='\t')
+        events.trial_type = events.trial_type.str.replace(" ", "/")
+        events = events[events["include"] == 1]
+        annotations = mne.Annotations(events['onset'],
+                                      events['duration'],
+                                      events['trial_type'])
+        raw_intensity.set_annotations(annotations)
+        raw_od = mne.preprocessing.nirs.optical_density(raw_intensity)
+        raw_od.plot(n_channels=len(raw_od.ch_names), duration=500,
+                    show_scrollbars=False)
+        #plt.savefig(f'preprocessed_data/subject_{subject}/optical_density.png')
+        img_od = raw_od.plot(n_channels=len(raw_od.ch_names), duration=500, show_scrollbars=False)
 
-    # Save figure
-    img_od.savefig(f'preprocessed_data/subject_{subject}/optical_density.png',
-                   dpi=300, bbox_inches='tight')
-    plt.close(img_od)
+        # Save figure
+        img_od.savefig(f'preprocessed_data/subject_{subject}/optical_density_{task}.png',
+                       dpi=300, bbox_inches='tight')
+        plt.close(img_od)
 
-     # Calculate the scalp coupling index (SCI) and mark  #### NEED TO REFERENCE sci_limit SOMEWHERE BEFORE THIS
-    # bad quality channels in the data
-    sci_limit = 0.7 # to check with Cortivision
-    sci = mne.preprocessing.nirs.scalp_coupling_index(raw_od)
-    raw_od.info["bads"] = list(compress(raw_od.ch_names, sci < sci_limit))
-    print(f"Bad channels with SCI < {sci_limit}:")
-    print(raw_od.info["bads"])
+         # Calculate the scalp coupling index (SCI) and mark  #### NEED TO REFERENCE sci_limit SOMEWHERE BEFORE THIS
+        # bad quality channels in the data
+        sci_limit = 0.7 # to check with Cortivision
+        sci = mne.preprocessing.nirs.scalp_coupling_index(raw_od)
+        raw_od.info["bads"] = list(compress(raw_od.ch_names, sci < sci_limit))
+        print(f"Bad channels with SCI < {sci_limit}:")
+        print(raw_od.info["bads"])
 
-    # Apply TDDR
-    raw_od = mne.preprocessing.nirs.temporal_derivative_distribution_repair(raw_od)
+        # Apply TDDR
+        raw_od = mne.preprocessing.nirs.temporal_derivative_distribution_repair(raw_od)
 
-    # Use the MBLL to convert into hemoglobin changes
-    raw_haemo = mne.preprocessing.nirs.beer_lambert_law(raw_od, ppf=0.1)
-    raw_haemo.resample(4)
-    write_raw_snirf(raw_haemo, f'preprocessed_data/subject_{subject}/preprocessed.snirf')
+        # Use the MBLL to convert into hemoglobin changes
+        raw_haemo = mne.preprocessing.nirs.beer_lambert_law(raw_od, ppf=0.1)
+        raw_haemo.resample(4)
+        write_raw_snirf(raw_haemo, f'preprocessed_data/subject_{subject}/preprocessed_{task}.snirf')
 
 
 
